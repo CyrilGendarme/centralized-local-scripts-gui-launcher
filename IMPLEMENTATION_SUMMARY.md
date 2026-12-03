@@ -11,7 +11,7 @@ I've created a fully functional, production-ready Python GUI application for lau
 ### **19 Project Files** organized into 6 categories:
 
 #### **1. Core Application (4 files)**
-- **main.py** - GUI application with Tkinter (ScriptLauncherApp class)
+- **main.py** - GUI application with PyQt6 (ScriptLauncherApp class)
 - **config.py** - Configuration management system
 - **script_runner.py** - Intelligent script execution engine
 - **__init__.py** - Package initialization
@@ -56,7 +56,7 @@ Executables   → direct launch on Windows, requires permissions on Unix
 ```
 
 ### 🎨 Professional UI
-- Dark theme with purple (accent) and teal (secondary) colors
+- Dark brand theme from the shared PyQt6 UI kit `qt_ui_kit` (red accent)
 - Scrollable buttons for unlimited scripts
 - Real-time status bar with error messages
 - Responsive threading (non-blocking execution)
@@ -174,7 +174,7 @@ make format         # Auto-format code
 
 ```
 ┌─────────────────────────────────────┐
-│   GUI Layer (Tkinter)               │
+│   GUI Layer (PyQt6)                 │
 │   - Dynamic button generation       │
 │   - Status bar updates              │
 │   - Thread-safe operations          │
@@ -203,13 +203,8 @@ make format         # Auto-format code
 ## 🔧 Customization
 
 ### Change Colors
-Edit `theme.py`:
-```python
-ACCENT = "#7c6af7"    # Purple primary
-ACCENT2 = "#2eb8b8"   # Teal secondary
-DANGER = "#e05c6a"    # Red for errors
-SUCCESS = "#3ddc97"   # Green for success
-```
+Colours come from the shared PyQt6 UI kit `qt_ui_kit` (submodule `libs/tkinter-ui-kit`):
+change them in the kit repository, not here.
 
 ### Add Script Types
 Extend `script_runner.py`:
@@ -338,7 +333,7 @@ wsl --install
    - Update `config.json` with entries
 
 2. **Customize**
-   - Edit `theme.py` for colors
+   - Colours: shared PyQt6 UI kit `qt_ui_kit` (kit repository)
    - Modify `config.json` for settings
    - Extend `script_runner.py` for new formats
 

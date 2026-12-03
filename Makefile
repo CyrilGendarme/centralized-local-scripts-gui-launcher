@@ -21,9 +21,11 @@ help:
 	@echo "  clean-pyc      Clean Python cache files"
 
 install:
+	git submodule update --init
 	pip install -r requirements.txt
 
 install-dev:
+	git submodule update --init
 	pip install -r requirements.txt
 	pip install pytest pytest-cov flake8 autopep8
 

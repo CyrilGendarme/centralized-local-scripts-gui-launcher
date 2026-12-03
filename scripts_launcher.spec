@@ -9,21 +9,54 @@ Or use the build script:
     python build.py
 """
 
+import os
+from glob import glob
+
 block_cipher = None
+
+# Shared UI kit (git submodule, see README "Clone with the UI kit submodule").
+# SPECPATH is the directory of this spec file, provided by PyInstaller.
+UI_KIT_DIR = os.path.join(SPECPATH, 'libs', 'tkinter-ui-kit')
+UI_KIT_PKG_DIR = os.path.join(UI_KIT_DIR, 'qt_ui_kit')
+if not os.path.isfile(os.path.join(UI_KIT_PKG_DIR, '__init__.py')):
+    raise SystemExit(
+        'qt_ui_kit not found in libs/tkinter-ui-kit: run "git submodule update --init" first.'
+    )
+
+# qt_ui_kit loads its fonts from Path(__file__).parent (qt_ui_kit/fonts) and the
+# check/arrow icons of its style sheet from qt_ui_kit/icons. In a frozen build these
+# resolve under <_MEIPASS>/qt_ui_kit/: ship the TTFs (and their OFL licences) and SVGs there.
+ui_kit_datas = [
+    (path, 'qt_ui_kit/' + subdir)
+    for subdir, patterns in (('fonts', ('*.ttf', '*.txt')), ('icons', ('*.svg',)))
+    for pattern in patterns
+    for path in glob(os.path.join(UI_KIT_PKG_DIR, subdir, pattern))
+]
 
 a = Analysis(
     ['main.py'],
-    pathex=[],
+    pathex=[UI_KIT_DIR],
     binaries=[],
     datas=[
         ('config.json', '.'),
-        ('theme.py', '.'),
+    ] + ui_kit_datas,
+    hiddenimports=[
+        'PyQt6.QtCore',
+        'PyQt6.QtGui',
+        'PyQt6.QtWidgets',
+        'PyQt6.QtSvg',
+        'qt_ui_kit',
+        'qt_ui_kit.theme',
+        'qt_ui_kit.fonts',
+        'qt_ui_kit.ui_thread',
+        'qt_ui_kit.tab_system',
+        'qt_ui_kit.widgets',
     ],
-    hiddenimports=['tkinter'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
     excludedimports=[],
+    excludes=['tkinter', 'tk_ui_kit'],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,

@@ -1,7 +1,10 @@
 # Core requirements for Scripts Launcher
 
-# GUI (built-in with Python)
-# tkinter (included with Python)
+# GUI
+PyQt6>=6.6
+
+# Shared UI kit (git submodule libs/tkinter-ui-kit: git submodule update --init)
+-e ./libs/tkinter-ui-kit[qt]
 
 # Building executable
 pyinstaller>=6.0.0

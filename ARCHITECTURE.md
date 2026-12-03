@@ -6,7 +6,7 @@ Technical overview of the Scripts Launcher application.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    GUI Application (Tkinter)                │
+│                    GUI Application (PyQt6)                  │
 │                  main.py - ScriptLauncherApp                │
 │                                                             │
 │  ┌──────────────────┐  ┌──────────────────┐                │
@@ -167,20 +167,23 @@ Executables (.exe / no extension)
 └── Unix: Requires execute permission
 ```
 
-### 4. **theme.py** - UI Theme Definitions
-**Purpose**: Defines colors, fonts, and styles for all UI components.
+### 4. **qt_ui_kit** - Shared PyQt6 UI Kit (submodule `libs/tkinter-ui-kit`)
+**Purpose**: Defines colors, fonts, spacing and styles for all UI components, shared with other apps.
+Not edited from this project.
 
 **Key Components**:
-- Color palette constants
-- Font definitions
-- ttk.Style configurations for each widget type
-- Pre-defined style classes
+- `apply_theme(app)`: Fusion-based dark theme (#111111 background, #C4142F accent; palette + global style sheet), registers the bundled Staatliches / DM Sans fonts
+- Palette, font and spacing constants in `qt_ui_kit.theme` (`BG`, `ACCENT`, `SUCCESS`, `DANGER`, `FG_DIM`, `FONT_MONO`, `SPACE_*`)
+- Layout helpers `vbox` / `hbox` (kit spacing), `ScrollableFrame` (one per tab), `LogView` (execution logs)
+- `call_in_ui(fn, *args)` runs a callable on the GUI thread from a worker thread
+- `main.py` adds `libs/tkinter-ui-kit` to `sys.path` when the kit is not pip-installed
 
-**Available Styles**:
-- `Accent.TButton` - Primary action buttons
-- `Danger.TButton` - Error/unavailable buttons
-- `Success.TButton` - Success state buttons
-- Various label and panel styles
+**Variants and roles used**:
+- `set_variant(button, "accent")` - Launch buttons
+- `set_variant(button, "danger")` - Unavailable buttons
+- `set_role(frame, "card")` - Script cards
+- `set_role(label, "title" / "dim" / "accent" / "mono")` - Header and card text
+- `set_role(label, "success" / "danger")` - Status bar after a launch
 
 ## Data Flow
 
@@ -203,7 +206,7 @@ Create daemon thread
    ├─ Execute via subprocess.Popen()
    └─ Return (success, message)
     ↓
-root.after() → _on_script_complete()
+call_in_ui() → _on_script_complete()
     ↓
 Update status bar
     ↓
@@ -217,16 +220,15 @@ UI responsive again
 ```
 main()
     ↓
-Create Tk() root window
+Create QApplication, apply_theme(app)
     ↓
-ScriptLauncherApp(root)
+ScriptLauncherApp() (QMainWindow)
     ├─ Load config.json
     ├─ Create ScriptRunner (detect interpreters)
-    ├─ Apply theme
     ├─ Build UI
     └─ Load scripts (create buttons)
     ↓
-root.mainloop()
+window.show(); app.exec()
     ↓
 Wait for user interaction
 ```
@@ -236,22 +238,22 @@ Wait for user interaction
 The application uses a **producer-consumer threading pattern**:
 
 1. **Main Thread** (UI)
-   - Handles Tkinter GUI
+   - Handles the PyQt6 GUI (widgets are only touched here)
    - Responds to user input
    - Updates display
 
 2. **Worker Threads** (Background)
    - Execute scripts
    - No direct UI access
-   - Report results via `root.after()`
+   - Report results via `call_in_ui()`
 
 ```python
 # Thread-safe pattern used in app
 def _on_script_launch(...):
     def run_script():
         success, message = self.runner.run(script_path)
-        # Use root.after() for thread-safe GUI update
-        self.root.after(0, lambda: self._on_script_complete(...))
+        # call_in_ui() queues the GUI update onto the GUI thread
+        call_in_ui(self._on_script_complete, link_name, success, message, status_icon)
     
     thread = threading.Thread(target=run_script, daemon=True)
     thread.start()  # Non-blocking
@@ -339,7 +341,8 @@ Benefits:
 
 The `scripts_launcher.spec` file defines:
 - Entry point: `main.py`
-- Data files to include (config.json, theme.py)
+- Data files to include (config.json, qt_ui_kit fonts in `qt_ui_kit/fonts`, style sheet icons in `qt_ui_kit/icons`)
+- `pathex` / `hiddenimports` for the `qt_ui_kit` submodule and PyQt6
 - Build options (console, icon, etc.)
 - Output configuration
 
@@ -362,7 +365,7 @@ Output to dist/ScriptsLauncher/
 ## Performance Characteristics
 
 **Startup Time**: ~1 second (includes theme loading)
-**Memory Usage**: ~50-100 MB (tkinter + modules)
+**Memory Usage**: ~50-100 MB (PyQt6 + modules)
 **UI Responsiveness**: Maintained via threading
 **Executable Size**: ~200-300 MB (includes Python runtime)
 
@@ -393,7 +396,7 @@ The architecture supports easy extensions:
    - Add executor detection
 
 2. **UI Customization**
-   - Modify `theme.py` for styling
+   - Use `qt_ui_kit` constants, variants and roles (theme changes go in the kit repo)
    - Extend `ScriptLauncherApp` for features
    - Add custom button styles
 

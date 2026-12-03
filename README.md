@@ -7,7 +7,7 @@ A generic Python GUI application that generates buttons for launching local scri
 - **Multi-format Support**: Launch PowerShell (.ps1), Batch (.bat/.cmd), Bash (.sh), Python (.py), and executable files (.exe)
 - **Environment-aware Execution**: Automatically detects available interpreters and selects the best method to run scripts
 - **Configuration-driven**: Simple JSON config file to define buttons and script paths
-- **Dark Theme**: Professional dark UI with purple and teal accents using tkinter
+- **Dark Theme**: Shared dark brand theme (red accent, Staatliches + DM Sans fonts) from the shared PyQt6 UI kit `qt_ui_kit` (git submodule `libs/tkinter-ui-kit`)
 - **Cross-platform**: Works on Windows, Linux, and macOS
 - **Threaded Execution**: Scripts run in background threads to keep UI responsive
 - **Status Feedback**: Real-time status updates and error messages
@@ -20,7 +20,7 @@ A generic Python GUI application that generates buttons for launching local scri
 ├── main.py                      # Main application entry point
 ├── config.py                    # Configuration loader
 ├── script_runner.py             # Script execution engine
-├── theme.py                     # Dark theme definitions
+├── libs/tkinter-ui-kit/         # Shared UI kit submodule (theme, widgets, fonts)
 ├── config.json                  # Configuration file (scripts list)
 ├── requirements.txt             # Python dependencies
 ├── build.py                     # Build script for executable
@@ -40,15 +40,23 @@ A generic Python GUI application that generates buttons for launching local scri
 
 ### Prerequisites
 
-- Python 3.8 or higher
-- tkinter (included with most Python distributions)
+- Python 3.10 or higher (required by the UI kit)
+- PyQt6 6.6 or higher (installed by `requirements.txt`)
 
-### 1. Clone or download the project
+### 1. Clone with the UI kit submodule
+
+The shared PyQt6 theme and widgets (`qt_ui_kit`) live in the `tkinter-ui-kit` submodule (`libs/tkinter-ui-kit`):
 
 ```bash
-git clone <repository-url>
+git clone --recurse-submodules <repository-url>
 cd centralized-local-scripts-gui-launcher
+# or, in an existing clone:
+git submodule update --init
 ```
+
+Then install dependencies (step 2) with `pip install -r requirements.txt` (installs PyQt6 and the kit in editable mode,
+equivalent to `pip install PyQt6>=6.6 -e "./libs/tkinter-ui-kit[qt]"`).
+`main.py` also adds `libs/tkinter-ui-kit` to `sys.path`, so the app runs from a checkout even without that install.
 
 ### 2. Install dependencies
 
@@ -246,7 +254,8 @@ dist/
 └── ScriptsLauncher/
     ├── ScriptsLauncher.exe     # Main executable
     ├── config.json              # Configuration
-    ├── theme.py                 # Theme file
+    ├── qt_ui_kit/fonts/         # Bundled UI kit fonts (.ttf + OFL licences)
+    ├── qt_ui_kit/icons/         # UI kit style sheet icons (.svg)
     └── [other dependencies]     # DLLs and modules
 ```
 
@@ -265,10 +274,10 @@ The application features a split-pane design:
 ### Left Pane: Script Buttons
 - Displays all configured scripts as clickable cards
 - Each card shows:
-  - Script name (in accent color)
+  - Script name (in accent color, display font)
   - Description (in dim color)
   - File name (in monospace font)
-  - Launch button (green if available, red if unavailable)
+  - Launch button (filled accent if available, outlined danger if unavailable)
 - Scrollable area for many scripts
 - Click any button to execute the script
 
@@ -285,7 +294,7 @@ The application features a split-pane design:
 ### Status Bar
 - Located at the bottom of the window
 - Shows current operation status
-- Displays error/success messages
+- Displays error/success messages (danger/success colours)
 - Updates in real-time during script execution
 
 ## Creating Example Scripts
@@ -349,8 +358,8 @@ input("Press Enter to exit")
 
 ### GUI not rendering properly
 
-- Install or update tkinter: `pip install tk`
-- On Linux: `sudo apt-get install python3-tk`
+- Install or update PyQt6: `pip install -U "PyQt6>=6.6"`
+- On Linux, if the Qt `xcb` platform plugin fails to load: `sudo apt-get install libxcb-cursor0`
 
 ## Development
 
@@ -371,10 +380,11 @@ input("Press Enter to exit")
 - Implements execution for each file type
 - Handles process launching and error reporting
 
-**theme.py** - UI theme
-- Color palette definitions
-- ttk Style configurations
-- Ready-to-use style classes (Accent.TButton, etc.)
+**qt_ui_kit** (submodule `libs/tkinter-ui-kit`) - PyQt6 UI theme and widgets
+- `apply_theme(app)`: Fusion-based dark theme (palette + global style sheet), bundled fonts
+- Palette, font and spacing constants in `qt_ui_kit.theme` (`ACCENT`, `FG_DIM`, `SPACE_MD`, ...)
+- Button variants and label/frame roles: `set_variant(btn, "accent" / "danger")`, `set_role(label, "dim" / "success" / "danger")`, `set_role(frame, "card")`
+- Widgets used here: `LogView` (execution logs), `ScrollableFrame` (one per tab); `call_in_ui` hands worker-thread results to the GUI thread
 
 ### Running Tests
 
@@ -448,27 +458,18 @@ For issues, suggestions, or contributions, please open an issue or submit a pull
 
 ### Theme Customization
 
-Modify `theme.py` to change colors:
+Colours, fonts and Qt styles come from the shared UI kit (`libs/tkinter-ui-kit/qt_ui_kit/theme.py`),
+shared with other apps: change them in the kit repository, not in this project.
+In this project, use the kit's constants, variants and roles instead of hardcoded values:
 ```python
-ACCENT = "#7c6af7"  # Change primary color
-DANGER = "#e05c6a"  # Change error/disabled color
-SUCCESS = "#3ddc97" # Change success color
-```
+from PyQt6.QtWidgets import QLabel, QPushButton
+from qt_ui_kit import set_role, set_variant
+from qt_ui_kit.theme import ACCENT, SUCCESS, DANGER, SPACE_MD
 
-### Button Styling
-
-Add custom button styles in `theme.py`:
-```python
-style.configure("Custom.TButton",
-    background="#custom_color",
-    foreground="#text_color",
-    # ... other properties
-)
-```
-
-Then use in main.py button creation:
-```python
-button = ttk.Button(..., style="Custom.TButton")
+label = QLabel("Done")
+set_role(label, "success")
+button = QPushButton("Run")
+set_variant(button, "accent")
 ```
 
 ## Performance Notes

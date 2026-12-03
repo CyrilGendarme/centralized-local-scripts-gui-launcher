@@ -1,55 +1,104 @@
 """
 Main application - GUI for launching local scripts.
 """
-import subprocess
+import sys
 import threading
-import tkinter as tk
 from datetime import datetime
 from pathlib import Path
-from tkinter import messagebox, ttk
-from typing import Callable, Dict, Optional
+from typing import Dict, Optional
 
-import theme
+# Shared UI kit lives in the libs/tkinter-ui-kit git submodule. Make it importable
+# even when it was not pip-installed (pip install -e "libs/tkinter-ui-kit[qt]").
+_UI_KIT_DIR = Path(__file__).resolve().parent / "libs" / "tkinter-ui-kit"
+if _UI_KIT_DIR.is_dir() and str(_UI_KIT_DIR) not in sys.path:
+    sys.path.insert(0, str(_UI_KIT_DIR))
+
+from PyQt6 import sip
+from PyQt6.QtCore import QEvent, QObject, Qt
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QSizePolicy,
+    QTabWidget,
+    QWidget,
+)
+
+from qt_ui_kit import (
+    LogView,
+    ScrollableFrame,
+    accent_label,
+    apply_theme,
+    call_in_ui,
+    dim_label,
+    font,
+    hbox,
+    mono_label,
+    set_role,
+    set_variant,
+    title_label,
+    vbox,
+)
+from qt_ui_kit.theme import FONT_MONO, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS
+
 from config import DEFAULT_TAB, Config
 from script_runner import ScriptRunner
 
 
-class ScriptLauncherApp:
+def _separator() -> QFrame:
+    """Horizontal separator line (ttk.Separator)."""
+    line = QFrame()
+    line.setFrameShape(QFrame.Shape.HLine)
+    line.setFixedHeight(1)
+    return line
+
+
+def _clipping(label: QLabel) -> QLabel:
+    """Let a label be narrower than its text so long text is clipped, not the card."""
+    label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+    label.setMinimumWidth(0)
+    return label
+
+
+class ScriptLauncherApp(QMainWindow):
     """Main GUI application for launching scripts."""
 
-    def __init__(self, root: tk.Tk, config_path: Optional[Path] = None):
+    def __init__(self, config_path: Optional[Path] = None, parent: Optional[QWidget] = None):
         """
         Initialize the application.
-        
+
         Args:
-            root: Tkinter root window
             config_path: Path to config.json file
+            parent: Optional parent widget
         """
-        self.root = root
+        super().__init__(parent)
         self.runner = ScriptRunner()
         self.last_status = {}
         self.logs_widget = None
-        
+        self._wheel_router = None
+        self.config_ok = False
+
         # Load configuration
         try:
             self.config = Config(config_path)
         except Exception as e:
-            messagebox.showerror("Configuration Error", f"Failed to load config: {e}")
-            root.destroy()
+            QMessageBox.critical(self, "Configuration Error", f"Failed to load config: {e}")
             return
+        self.config_ok = True
 
-        # Configure root window
-        self.root.title(self.config.app_title)
-        self.root.geometry(f"{self.config.window_width}x{self.config.window_height}")
-        self.root.minsize(600, 400)
-        
-        # Apply theme
-        theme.apply_theme(self.root)
+        # Configure window
+        self.setWindowTitle(self.config.app_title)
+        self.resize(self.config.window_width, self.config.window_height)
+        self.setMinimumSize(600, 400)
 
         # Set icon if provided
         if self.config.app_icon and self.config.app_icon.exists():
             try:
-                self.root.iconbitmap(str(self.config.app_icon))
+                self.setWindowIcon(QIcon(str(self.config.app_icon)))
             except Exception:
                 pass
 
@@ -57,70 +106,54 @@ class ScriptLauncherApp:
         self._build_ui()
         self._load_scripts()
 
+    @property
+    def root(self) -> "ScriptLauncherApp":
+        """The window itself (the Tk version exposed its root window as `root`)."""
+        return self
+
     def _build_ui(self):
         """Build the user interface."""
-        # Main container
-        main_frame = ttk.Frame(self.root)
-        main_frame.pack(fill="both", expand=True, padx=0, pady=0)
+        main_widget = QWidget()
+        self.setCentralWidget(main_widget)
+        main_layout = vbox(spacing=0, parent=main_widget)
 
         # Header
-        self._build_header(main_frame)
+        main_layout.addLayout(self._build_header())
 
         # Separator
-        ttk.Separator(main_frame, orient="horizontal").pack(
-            fill="x", padx=0, pady=10
-        )
+        main_layout.addSpacing(SPACE_MD)
+        main_layout.addWidget(_separator())
+        main_layout.addSpacing(SPACE_MD)
 
-        # Content area: scripts on left, logs on right
-        content_frame = ttk.Frame(main_frame)
-        content_frame.pack(fill="both", expand=True, padx=0, pady=0)
-
-        # Left side: Scripts area (scrollable)
-        self._build_scripts_area(content_frame)
-
-        # Right side: Logs area
-        self._build_logs_area(content_frame)
+        # Content area: scripts on left, logs on right (equal shares, like two expanding packs)
+        content = hbox(spacing=SPACE_XL, margins=(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
+        self._build_scripts_area(content)
+        self._build_logs_area(content)
+        main_layout.addLayout(content, 1)
 
         # Status bar
-        self._build_status_bar(main_frame)
+        main_layout.addLayout(self._build_status_bar())
 
-    def _build_header(self, parent: ttk.Frame):
+    def _build_header(self):
         """Build the header section."""
-        header_frame = ttk.Frame(parent)
-        header_frame.pack(fill="x", padx=20, pady=(15, 5))
+        title = title_label(self.config.app_title)
+        desc = dim_label("Click any button below to launch a script")
+        return vbox(title, desc, spacing=0, margins=(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_XS))
 
-        title_label = ttk.Label(
-            header_frame,
-            text=self.config.app_title,
-            style="Title.TLabel"
-        )
-        title_label.pack(anchor="w")
-
-        desc_label = ttk.Label(
-            header_frame,
-            text="Click any button below to launch a script",
-            style="Dim.TLabel"
-        )
-        desc_label.pack(anchor="w")
-
-    def _build_scripts_area(self, parent: ttk.Frame):
+    def _build_scripts_area(self, parent_layout):
         """Build the tabbed scripts area on the left (one scrollable list per tab)."""
         # Notebook holding one tab per theme
-        self.notebook = ttk.Notebook(parent)
-        self.notebook.pack(side="left", fill="both", expand=True, padx=20, pady=10)
+        self.notebook = QTabWidget()
+        parent_layout.addWidget(self.notebook, 1)
 
-        # Canvas of each tab, keyed by tab frame widget name
-        self.tab_canvases: Dict[str, tk.Canvas] = {}
+        # Scroll area of each tab, keyed by tab name
+        self.tab_scroll_areas: Dict[str, ScrollableFrame] = {}
 
-        # Mouse wheel scrolls the canvas of the selected tab
-        def _on_mousewheel(event):
-            canvas = self.tab_canvases.get(self.notebook.select())
-            if canvas:
-                canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        # Mouse wheel scrolls the list of the selected tab from anywhere in the window
+        self._wheel_router = _TabWheelRouter(self)
+        QApplication.instance().installEventFilter(self._wheel_router)
 
-        self.root.bind_all("<MouseWheel>", _on_mousewheel)
-
-    def _create_scrollable_tab(self, tab_name: str) -> ttk.Frame:
+    def _create_scrollable_tab(self, tab_name: str):
         """
         Add a tab with a scrollable area to the notebook.
 
@@ -128,99 +161,46 @@ class ScriptLauncherApp:
             tab_name: Label shown on the tab
 
         Returns:
-            The frame to pack script buttons into
+            The layout to add script cards to
         """
-        tab_frame = ttk.Frame(self.notebook)
-        self.notebook.add(tab_frame, text=tab_name)
+        scroll = ScrollableFrame(padding=0, spacing=SPACE_SM)
+        scroll.get_layout().setContentsMargins(0, SPACE_MD, 0, 0)
+        # "&" marks a mnemonic in Qt tab titles: double it so it is shown as typed
+        self.notebook.addTab(scroll, tab_name.replace("&", "&&"))
+        self.tab_scroll_areas[tab_name] = scroll
+        return scroll.get_layout()
 
-        # Canvas with scrollbar for scrolling
-        canvas = tk.Canvas(
-            tab_frame,
-            bg=theme.BG,
-            highlightthickness=0,
-            relief="flat"
-        )
-        scrollbar = ttk.Scrollbar(tab_frame, orient="vertical", command=canvas.yview)
-        scrollable_frame = ttk.Frame(canvas)
+    def current_scroll_area(self) -> Optional[ScrollableFrame]:
+        """Scroll area of the selected tab."""
+        widget = self.notebook.currentWidget()
+        return widget if isinstance(widget, ScrollableFrame) else None
 
-        scrollable_frame.bind(
-            "<Configure>",
-            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
-        )
-
-        window_id = canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
-        canvas.configure(yscrollcommand=scrollbar.set)
-
-        # Keep the cards as wide as the visible area so Launch buttons stay on screen
-        canvas.bind(
-            "<Configure>",
-            lambda e: canvas.itemconfigure(window_id, width=e.width)
-        )
-
-        canvas.pack(side="left", fill="both", expand=True, pady=(10, 0))
-        scrollbar.pack(side="right", fill="y")
-
-        self.tab_canvases[str(tab_frame)] = canvas
-        return scrollable_frame
-
-    def _build_logs_area(self, parent: ttk.Frame):
+    def _build_logs_area(self, parent_layout):
         """Build the logs/output textarea on the right."""
-        # Container for logs
-        logs_container = ttk.Frame(parent)
-        logs_container.pack(side="right", fill="both", expand=True, padx=(0, 20), pady=10)
+        logs_title = accent_label("Execution Logs")
 
-        # Title
-        logs_title = ttk.Label(
-            logs_container,
-            text="Execution Logs",
-            style="Accent.TLabel"
-        )
-        logs_title.pack(anchor="w", pady=(0, 5))
+        # Kit LogView (read-only, word-wrapped). 24 lines like the Tk version's default height.
+        self.logs_widget = LogView(height=24, wrap=True)
+        self.logs_widget.text.setFont(font(FONT_MONO))
 
-        # Logs textarea with scrollbar
-        logs_frame = ttk.Frame(logs_container)
-        logs_frame.pack(fill="both", expand=True)
+        clear_btn = QPushButton("Clear Logs")
+        clear_btn.clicked.connect(lambda _checked=False: self._clear_logs())
 
-        self.logs_widget = tk.Text(
-            logs_frame,
-            bg=theme.BG_INPUT,
-            fg=theme.FG,
-            font=theme.FONT_MONO,
-            relief="flat",
-            borderwidth=1,
-            wrap="word"
-        )
-        logs_scrollbar = ttk.Scrollbar(
-            logs_frame,
-            orient="vertical",
-            command=self.logs_widget.yview
-        )
+        logs_container = vbox(spacing=SPACE_XS)
+        logs_container.addWidget(logs_title)
+        logs_container.addWidget(self.logs_widget, 1)
+        logs_container.addWidget(clear_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+        parent_layout.addLayout(logs_container, 1)
 
-        self.logs_widget.config(yscrollcommand=logs_scrollbar.set)
-        self.logs_widget.pack(side="left", fill="both", expand=True)
-        logs_scrollbar.pack(side="right", fill="y")
-
-        # Clear button
-        clear_btn = ttk.Button(
-            logs_container,
-            text="Clear Logs",
-            command=self._clear_logs
-        )
-        clear_btn.pack(pady=(5, 0))
-
-    def _build_status_bar(self, parent: ttk.Frame):
+    def _build_status_bar(self):
         """Build the status bar."""
-        status_frame = ttk.Frame(parent)
-        status_frame.pack(fill="x", padx=20, pady=(5, 15))
-
-        ttk.Separator(status_frame, orient="horizontal").pack(fill="x", pady=(0, 10))
-
-        self.status_label = ttk.Label(
-            status_frame,
-            text="Ready",
-            style="Dim.TLabel"
+        self.status_label = dim_label("Ready")
+        return vbox(
+            _separator(),
+            self.status_label,
+            spacing=SPACE_MD,
+            margins=(SPACE_XL, SPACE_XS, SPACE_XL, SPACE_LG),
         )
-        self.status_label.pack(anchor="w")
 
     def _load_scripts(self):
         """Load scripts from configuration and create buttons."""
@@ -228,16 +208,13 @@ class ScriptLauncherApp:
         script_paths = self.config.get_script_paths()
 
         if not tabs:
-            no_scripts_label = ttk.Label(
-                self._create_scrollable_tab(DEFAULT_TAB),
-                text="No scripts configured",
-                style="Dim.TLabel"
-            )
-            no_scripts_label.pack(pady=20)
+            layout = self._create_scrollable_tab(DEFAULT_TAB)
+            layout.addSpacing(SPACE_XL)
+            layout.addWidget(dim_label("No scripts configured"), 0, Qt.AlignmentFlag.AlignHCenter)
             return
 
         for tab_name, scripts in tabs.items():
-            tab_frame = self._create_scrollable_tab(tab_name)
+            tab_layout = self._create_scrollable_tab(tab_name)
 
             for i, script in enumerate(scripts):
                 link_name = script["link_name"]
@@ -248,7 +225,7 @@ class ScriptLauncherApp:
                 can_run = self.runner.can_run(script_path)
 
                 self._create_script_button(
-                    tab_frame,
+                    tab_layout,
                     link_name,
                     script_path,
                     description,
@@ -258,7 +235,7 @@ class ScriptLauncherApp:
 
     def _create_script_button(
         self,
-        parent: ttk.Frame,
+        parent,
         link_name: str,
         script_path: Path,
         description: str,
@@ -267,73 +244,49 @@ class ScriptLauncherApp:
     ):
         """
         Create a script button.
-        
+
         Args:
-            parent: Tab frame the button is added to
+            parent: Layout of the tab the card is added to
             link_name: Name/label for the button
             script_path: Path to the script
             description: Description of what the script does
             can_run: Whether the script can be run on this system
-            is_first: Whether this is the first button
+            is_first: Whether this is the first button (spacing comes from the layout)
+
+        Returns:
+            The launch button
         """
-        # Container for button and info
-        button_frame = ttk.Frame(parent, style="Card.TFrame")
-        button_frame.pack(
-            fill="x",
-            pady=(0 if is_first else 8, 0),
-            padx=0
-        )
+        card = QFrame()
+        set_role(card, "card")
 
-        # Left side - button
-        left_frame = ttk.Frame(button_frame, style="Card.TFrame")
-        left_frame.pack(side="left", fill="both", expand=True, padx=12, pady=12)
-
-        # Script name label
-        name_label = ttk.Label(
-            left_frame,
-            text=link_name,
-            style="Accent.TLabel"
-        )
-        name_label.pack(anchor="w")
-
-        # Description label
-        desc_label = ttk.Label(
-            left_frame,
-            text=description,
-            style="Dim.TLabel"
-        )
-        desc_label.pack(anchor="w", pady=(2, 0))
-
-        # Path label
-        path_label = ttk.Label(
-            left_frame,
-            text=f"📁 {script_path.name}",
-            style="Mono.TLabel"
-        )
-        path_label.pack(anchor="w", pady=(6, 0))
+        # Left side - script name, description and path (clipped when too long,
+        # so the button always stays visible)
+        name_label = _clipping(accent_label(link_name))
+        desc_label = _clipping(dim_label(description))
+        path_label = _clipping(mono_label(f"📁 {script_path.name}"))
+        left = vbox(name_label, 2, desc_label, SPACE_SM, path_label, spacing=0)
 
         # Right side - button
-        right_frame = ttk.Frame(button_frame, style="Card.TFrame")
-        # Packed before the text so long descriptions get clipped instead of the button
-        right_frame.pack(side="right", padx=12, pady=12, before=left_frame)
-
         if can_run:
-            btn_style = "Accent.TButton"
+            variant = "accent"
             btn_text = "▶ Launch"
             btn_command = lambda: self._on_script_launch(link_name, script_path)
         else:
-            btn_style = "Danger.TButton"
+            variant = "danger"
             btn_text = "⊘ Unavailable"
             btn_command = lambda: self._on_script_unavailable(script_path)
 
-        button = ttk.Button(
-            right_frame,
-            text=btn_text,
-            style=btn_style,
-            command=btn_command,
-            width=15
-        )
-        button.pack()
+        button = QPushButton(btn_text)
+        set_variant(button, variant)
+        button.clicked.connect(lambda _checked=False: btn_command())
+        # ttk width=15: at least 15 average characters wide
+        button.setMinimumWidth(button.fontMetrics().horizontalAdvance("0") * 15 + 2 * SPACE_MD)
+
+        row = hbox(spacing=SPACE_MD * 2, margins=SPACE_MD, parent=card)
+        row.addLayout(left, 1)
+        row.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
+        parent.addWidget(card)
+        return button
 
     def _on_script_launch(self, link_name: str, script_path: Path):
         """Handle script launch button click."""
@@ -347,16 +300,12 @@ class ScriptLauncherApp:
         def run_script():
             success, message = self.runner.run(script_path)
             self.last_status[link_name] = (success, message)
-            
+
             # Log the result
             status_icon = "✓" if success else "✗"
-            status_color = "green" if success else "red"
-            
+
             # Update status in main thread
-            self.root.after(
-                0,
-                lambda: self._on_script_complete(link_name, success, message, status_icon)
-            )
+            call_in_ui(self._on_script_complete, link_name, success, message, status_icon)
 
         thread = threading.Thread(target=run_script, daemon=True)
         thread.start()
@@ -364,46 +313,40 @@ class ScriptLauncherApp:
     def _on_script_complete(self, link_name: str, success: bool, message: str, status_icon: str):
         """Handle script completion."""
         self._update_status(message, is_error=not success)
-        
+
         # Log completion
         self._append_log(f"[{self._get_timestamp()}] {status_icon} {message}")
-        
+
         if success:
             print(f"✓ {message}")
         else:
             print(f"✗ {message}")
-            messagebox.showerror(link_name, message)
+            QMessageBox.critical(self, link_name, message)
 
     def _on_script_unavailable(self, script_path: Path):
         """Handle click on unavailable script."""
         supported = self.runner.get_supported_extensions()
         suffix = script_path.suffix.lower()
-        
+
         message = f"Cannot run {script_path.name}\n\n"
         message += f"File type: {suffix if suffix else '(no extension)'}\n"
         message += "Supported file types on this system:\n"
-        
+
         for ext, available in supported.items():
             status = "✓ Available" if available else "✗ Not available"
             message += f"  {ext}: {status}\n"
 
-        messagebox.showwarning("Script Unavailable", message)
+        QMessageBox.warning(self, "Script Unavailable", message)
 
     def _append_log(self, message: str):
-        """Append message to the logs textarea."""
+        """Append message to the logs textarea (auto-scrolls to the bottom)."""
         if self.logs_widget:
-            self.logs_widget.config(state="normal")
-            self.logs_widget.insert("end", message + "\n")
-            self.logs_widget.see("end")  # Auto-scroll to bottom
-            self.logs_widget.config(state="normal")
-            self.root.update_idletasks()
+            self.logs_widget.append(message)
 
     def _clear_logs(self):
         """Clear the logs textarea."""
         if self.logs_widget:
-            self.logs_widget.config(state="normal")
-            self.logs_widget.delete("1.0", "end")
-            self.logs_widget.config(state="normal")
+            self.logs_widget.clear()
 
     @staticmethod
     def _get_timestamp() -> str:
@@ -412,15 +355,51 @@ class ScriptLauncherApp:
 
     def _update_status(self, message: str, is_error: bool = False):
         """Update the status bar."""
-        style = "Danger.TLabel" if is_error else "Success.TLabel"
-        self.status_label.configure(text=message, style=style)
+        self.status_label.setText(message)
+        set_role(self.status_label, "danger" if is_error else "success")
+
+
+class _TabWheelRouter(QObject):
+    """Application event filter: the mouse wheel scrolls the selected tab's list
+    from anywhere in the launcher window (Tk version: bind_all("<MouseWheel>")).
+
+    Wheel events over the selected list or over the logs pane keep their normal
+    behaviour (they scroll that widget).
+    """
+
+    def __init__(self, app_window: ScriptLauncherApp):
+        super().__init__(app_window)
+        self._window = app_window
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt API)
+        if event.type() != QEvent.Type.Wheel or not isinstance(obj, QWidget):
+            return False
+        if obj.window() is not self._window:
+            return False
+        scroll = self._window.current_scroll_area()
+        if scroll is None:
+            return False
+        logs = self._window.logs_widget
+        if obj is scroll or scroll.isAncestorOf(obj) or (logs is not None and logs.isAncestorOf(obj)):
+            return False
+        QApplication.sendEvent(scroll.verticalScrollBar(), event)
+        return True
 
 
 def main():
     """Main entry point."""
-    root = tk.Tk()
-    app = ScriptLauncherApp(root)
-    root.mainloop()
+    app = QApplication(sys.argv)
+    apply_theme(app)
+    window = ScriptLauncherApp()
+    if not window.config_ok:
+        return
+    window.show()
+    exit_code = app.exec()
+    # Destroy the window while the QApplication still exists: the launch-button
+    # callbacks keep a reference to it, so Python would otherwise free it only at
+    # interpreter shutdown, after the QApplication, which crashes on exit.
+    sip.delete(window)
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":

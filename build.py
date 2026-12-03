@@ -22,6 +22,21 @@ def check_requirements():
             subprocess.check_call([sys.executable, "-m", "pip", "install", package])
 
 
+def check_ui_kit():
+    """Check that the qt_ui_kit submodule (theme, widgets, fonts, icons) is checked out."""
+    kit_package = Path(__file__).parent / "libs" / "tkinter-ui-kit" / "qt_ui_kit"
+    if (
+        (kit_package / "__init__.py").exists()
+        and list((kit_package / "fonts").glob("*.ttf"))
+        and list((kit_package / "icons").glob("*.svg"))
+    ):
+        print("✓ qt_ui_kit submodule is present")
+        return True
+    print(f"✗ qt_ui_kit not found in {kit_package.parent}")
+    print("  Run: git submodule update --init")
+    return False
+
+
 def build_executable():
     """Build the executable using PyInstaller."""
     spec_file = Path(__file__).parent / "scripts_launcher.spec"
@@ -67,6 +82,12 @@ def main():
     print("[1/2] Checking requirements...")
     print()
     check_requirements()
+    if not check_ui_kit():
+        print()
+        print("=" * 60)
+        print("✗ Build failed")
+        print("=" * 60)
+        sys.exit(1)
     
     print()
     print("[2/2] Building executable...")

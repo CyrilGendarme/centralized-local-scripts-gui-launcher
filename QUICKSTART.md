@@ -199,13 +199,8 @@ python main.py -c config_admin.json
 
 ### Custom Colors/Theme
 
-Edit `theme.py` to customize colors:
-
-```python
-ACCENT = "#ff5500"  # Change from purple to orange
-DANGER = "#ff0000"  # Change from red
-SUCCESS = "#00ff00" # Change from green
-```
+Colours and fonts come from the shared PyQt6 UI kit `qt_ui_kit` (submodule `libs/tkinter-ui-kit`).
+Change them in the kit repository, not in this project.
 
 ---
 
@@ -213,7 +208,7 @@ SUCCESS = "#00ff00" # Change from green
 
 - **Build an executable**: `python build.py`
 - **Add more scripts**: Edit `config.json` and add new entries
-- **Customize theme**: Edit `theme.py`
+- **Customize theme**: In the shared UI kit (`libs/tkinter-ui-kit`)
 - **Run tests**: `pytest tests/ -v`
 - **Read full documentation**: See `README.md`
 

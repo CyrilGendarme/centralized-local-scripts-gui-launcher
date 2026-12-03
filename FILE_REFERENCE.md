@@ -8,7 +8,7 @@ Complete reference for all created files in the Scripts Launcher project.
 
 ### **main.py** (GUI Application)
 - **Size**: ~300 lines
-- **Purpose**: Tkinter GUI application with dynamic button generation
+- **Purpose**: PyQt6 GUI application (QMainWindow) with dynamic button generation
 - **Main Class**: `ScriptLauncherApp`
 - **Key Methods**:
   - `_build_ui()` - Construct UI
@@ -42,12 +42,11 @@ Complete reference for all created files in the Scripts Launcher project.
   - `_run_executable()` - Direct executable launch
 - **Status**: ✅ Production Ready
 
-### **theme.py** (UI Theme) - Pre-existing
-- **Size**: ~250 lines
-- **Purpose**: Dark theme definitions for Tkinter
-- **Colors**: Purple (#7c6af7), Teal (#2eb8b8), Red (#e05c6a), Green (#3ddc97)
-- **Fonts**: Consolas (monospace), Segoe UI (sans-serif)
-- **Status**: ✅ Already Existed (Integrated)
+### **libs/tkinter-ui-kit** (Shared UI Kit) - Git submodule
+- **Purpose**: Shared PyQt6 dark theme (`qt_ui_kit`: `apply_theme`, variants/roles, palette/font/spacing constants) and widgets (`LogView`, `ScrollableFrame`, `call_in_ui`)
+- **Colors**: Background #111111, text #FFFFFF, accent #C4142F, plus success/warning/danger
+- **Fonts**: Staatliches (titles), DM Sans (text), bundled as .ttf; Consolas (monospace)
+- **Status**: ✅ Replaces the former local theme.py; do not edit from this project
 
 ### **__init__.py** (Package Init)
 - **Size**: ~15 lines
@@ -81,6 +80,8 @@ Complete reference for all created files in the Scripts Launcher project.
 
 ### **requirements.txt** (Dependencies)
 ```
+PyQt6>=6.6
+-e ./libs/tkinter-ui-kit[qt]
 pyinstaller>=6.0.0
 pytest>=7.0.0
 ```
@@ -99,6 +100,7 @@ pytest>=7.0.0
 - **Size**: ~50 lines
 - **Purpose**: PyInstaller specification for building
 - **Usage**: `pyinstaller scripts_launcher.spec`
+- **Bundles**: PyQt6, `qt_ui_kit` (hidden imports) and its fonts (`qt_ui_kit/fonts`) and style sheet icons (`qt_ui_kit/icons`)
 - **Customizable**: Yes
 - **Status**: ✅ Production Ready
 
@@ -295,7 +297,7 @@ centralized-local-scripts-gui-launcher/
 ├── main.py                       # GUI application
 ├── config.py                     # Configuration loader
 ├── script_runner.py              # Execution engine
-├── theme.py                      # UI theme (pre-existing)
+├── libs/tkinter-ui-kit/          # Shared UI kit (git submodule)
 ├── __init__.py                   # Package init
 ├── config.json                   # User configuration
 ├── requirements.txt              # Dependencies
@@ -332,7 +334,7 @@ centralized-local-scripts-gui-launcher/
 ```bash
 python main.py
 ```
-→ Uses: main.py, config.py, script_runner.py, theme.py, config.json
+→ Uses: main.py, config.py, script_runner.py, libs/tkinter-ui-kit, config.json
 
 ### To Run Tests
 ```bash
@@ -344,7 +346,7 @@ pytest tests/ -v
 ```bash
 python build.py
 ```
-→ Uses: build.py, scripts_launcher.spec, main.py, config.py, script_runner.py, theme.py
+→ Uses: build.py, scripts_launcher.spec, main.py, config.py, script_runner.py, libs/tkinter-ui-kit
 
 ### To Debug in VS Code
 Press `F5`
@@ -376,7 +378,6 @@ Press `F5`
 
 ### Safe to Modify (User Config)
 - ✅ config.json - Add/remove scripts
-- ✅ theme.py - Change colors/fonts
 - ✅ scripts/* - Add your own scripts
 - ✅ .vscode/settings.json - IDE preferences
 

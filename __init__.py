@@ -8,7 +8,7 @@ Features:
 - Multi-format script support (PowerShell, Bash, Python, Executables)
 - Environment-aware execution with fallback options
 - Configuration-driven button generation
-- Dark theme UI with Tkinter
+- Dark theme UI with PyQt6 (shared qt_ui_kit)
 - Cross-platform compatibility (Windows, Linux, macOS)
 """
 
